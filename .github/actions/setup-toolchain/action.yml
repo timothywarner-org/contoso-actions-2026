@@ -1,0 +1,18 @@
+name: Setup toolchain
+description: Repeated setup steps packaged as one composite step.
+
+inputs:
+  node-version:
+    description: Node version to install
+    required: false
+    default: '22'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020   # v7.0.0
+      with:
+        node-version: ${{ inputs.node-version }}
+    - name: Report toolchain
+      shell: pwsh
+      run: Write-Host "Toolchain ready on $env:RUNNER_OS"

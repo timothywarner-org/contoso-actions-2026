@@ -1,0 +1,66 @@
+name: Reusable build
+
+# BEAT 6: the contract. Inputs, secrets, and outputs are all declared explicitly.
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Semantic version tag the caller wants built
+        type: string
+        required: true
+      dry_run:
+        description: Build and report, but publish nothing
+        type: boolean
+        required: false
+        default: true
+    secrets:
+      PACKAGE_TOKEN:
+        description: Registry token. Unused while dry_run is true.
+        required: false
+    outputs:
+      artifact_name:
+        description: Name of the artifact this workflow produced
+        value: ${{ jobs.build.outputs.artifact_name }}
+      build_sha:
+        description: Short commit the artifact was built from
+        value: ${{ jobs.build.outputs.build_sha }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      artifact_name: ${{ steps.package.outputs.artifact_name }}
+      build_sha: ${{ steps.package.outputs.build_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1          # v7.0.1
+
+      - name: Package the build
+        id: package
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $name = "contoso-app-$env:RELEASE_TAG"
+          $short = $env:GITHUB_SHA.Substring(0, 7)
+          Set-Content -Path dist/build-info.txt -Value "artifact=$name`ncommit=$short"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "artifact_name=$name"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "build_sha=$short"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a   # v7.0.1
+        with:
+          name: ${{ steps.package.outputs.artifact_name }}
+          path: dist/
+          retention-days: 7
+
+      - name: Note the dry-run decision
+        shell: pwsh
+        run: |
+          if ('${{ inputs.dry_run }}' -eq 'true') {
+            Write-Host "Dry run. Artifact built and uploaded. Nothing published."
+          } else {
+            Write-Host "Publish path would run here. PACKAGE_TOKEN would be required."
+          }

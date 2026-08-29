@@ -1,0 +1,130 @@
+name: Release
+
+# BEAT 1: the launch contract. Typed inputs are validated before we rent a runner.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment for this release
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
+        required: true
+      dry_run:
+        description: Plan only. Build and report, publish nothing.
+        type: boolean
+        default: true
+        required: false
+      release_tag:
+        description: Semantic version tag, for example v1.4.0
+        type: string
+        default: v0.0.0-dev
+        required: false
+  pull_request:
+    branches:
+      - main
+
+# BEAT 2, part one: the workflow default is read-only.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # BEAT 6 from the caller's side: we call a versioned contract instead of copying it.
+  build:
+    uses: ./.github/workflows/reusable-build.yml
+    with:
+      release_tag: ${{ inputs.release_tag || 'v0.0.0-dev' }}
+      dry_run: ${{ inputs.dry_run || false }}
+
+  # BEAT 3: a matrix is a job generator, not a loop.
+  test:
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+        node:
+          - '20'
+          - '22'
+        include:
+          - os: ubuntu-latest
+            node: '22'
+            collect_coverage: true
+        exclude:
+          - os: windows-latest
+            node: '20'
+    steps:
+      # BEAT 4: readable tag in the comment, immutable SHA in the pin.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1          # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020      # v7.0.0
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Run tests
+        shell: pwsh
+        run: |
+          Write-Host "Testing on $env:RUNNER_OS with Node ${{ matrix.node }}"
+          if ('${{ matrix.collect_coverage }}' -eq 'true') {
+            Write-Host "Coverage enabled for this matrix leg."
+          }
+
+  # BEAT 5: event data enters through env, never through string substitution into the shell.
+  inspect-event:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Review the incoming change description
+        shell: pwsh
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          # PR_TITLE arrives as DATA. It is never pasted into generated script text.
+          if ([string]::IsNullOrWhiteSpace($env:PR_TITLE)) {
+            Write-Host "No pull request title on this event."
+          } else {
+            Write-Host "Reviewing change titled: $env:PR_TITLE"
+          }
+
+  # BEAT 2, part two: only this job may request an identity token.
+  deploy:
+    needs:
+      - build
+      - test
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'staging' }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Describe the identity boundary
+        shell: pwsh
+        run: |
+          Write-Host "id-token: write permits requesting an OIDC token."
+          Write-Host "It grants no cloud access on its own. The cloud trust policy decides that."
+          Write-Host "Artifact from the reusable build: ${{ needs.build.outputs.artifact_name }}"
+
+      # BEAT 8: publish the result where a human will actually read it.
+      - name: Publish run summary
+        shell: pwsh
+        run: |
+          $lines = @(
+            "## Contoso release summary",
+            "",
+            "| Field | Value |",
+            "| --- | --- |",
+            "| Environment | ``${{ inputs.environment || 'staging' }}`` |",
+            "| Dry run | ``${{ inputs.dry_run || false }}`` |",
+            "| Artifact | ``${{ needs.build.outputs.artifact_name }}`` |",
+            "| Built from | ``${{ needs.build.outputs.build_sha }}`` |",
+            "",
+            "Provenance and test detail stay in the job logs. The decision lives here."
+          )
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $lines

@@ -1,0 +1,10 @@
+{
+  "name": "contoso-actions-2026",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fictional Contoso sample used to demonstrate GitHub Actions patterns.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node src/app.js"
+  }
+}

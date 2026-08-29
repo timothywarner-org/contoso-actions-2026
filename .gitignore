@@ -1,0 +1,5 @@
+node_modules/
+dist/
+
+# Authoring notes for the course lesson. Local only, never published.
+claude-code-handoff.md
